@@ -1,0 +1,12 @@
+// PLACEHOLDER — no database models have been implemented yet.
+//
+// The requirements mention MongoDB in the stack but also refer to PostgreSQL
+// Prisma models, so the datasource provider must be confirmed before any
+// schema is written.
+//
+// After approval, this file will define:
+//   - generator client
+//   - datasource db (url = env("DATABASE_URL"))
+//   - the shared User model (with a role field)
+//   - DonationRequest and Funding models
+//   - relations and indexes needed by the shared business logic
