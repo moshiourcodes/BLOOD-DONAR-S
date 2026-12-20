@@ -1,59 +1,3 @@
-// import { IDonor } from "./donor.interface.js";
-// import { Donor } from "./donor.model.js";
-
-// const getAllDonors = () => {
-//   // Logic to retrieve all donors from the database or any data source
-//   const donors = [
-//     {
-//       name: "Mohammad Rahman",
-//       donarLocation: "Mirpur, Dhaka",
-//       bloodGroup: "A+",
-//       donationDate: new Date("2026-12-25"),
-//       donationStatus: "pending",
-//       donorInformation: "Blood needed for a patient at Dhaka Medical College Hospital.",
-//       editButton: false,
-//       deleteButton: false,
-//       viewButton: false,
-//     },
-//     {
-//       name: "Sadia Akter",
-//       donarLocation: "Uttara, Dhaka",
-//       bloodGroup: "B+",
-//       donationDate: new Date("2026-12-26"),
-//       donationStatus: "inprogress",
-//       donorInformation: "Blood required for an emergency surgery patient.",
-//       editButton: false,
-//       deleteButton: false,
-//       viewButton: false,
-//     },
-
-   
-//   ];
-
-//   return donors;
-// };
-
-// const createDonor = async (payload: IDonor) => {
-//   const donor = await Donor.create(payload);
-//   console.log('Donor created ', donor)
-//   return donor;
-// };
-
-// export const DonorService = {
-//   getAllDonors,
-//   createDonor,
-// };
-
-
-
-
-
-
-
-
-
-
-
 import { IDonor } from "./donor.interface.js";
 import { Donor } from "./donor.model.js";
 
@@ -63,6 +7,12 @@ const getAllDonors = async () => {
 };
 
 const createDonor = async (payload: IDonor) => {
+  const existingDonor = await Donor.findOne({ donorCode: payload.donorCode });
+  if (existingDonor) {
+    throw new Error(
+      `Donor with code $ {playload . branchCode} already exists.`,
+    );
+  }
   const donor = await Donor.create(payload);
 
   console.log("Donor created successfully:", donor);
@@ -70,7 +20,18 @@ const createDonor = async (payload: IDonor) => {
   return donor;
 };
 
+const getDonorById = async (id: string) => {
+  const donor = await Donor.findById(id);
+
+  if (!donor) {
+    throw new Error(`Donor with id $ (id) not found.`);
+  }
+
+  return donor;
+};
+
 export const DonorService = {
   getAllDonors,
   createDonor,
+  getDonorById,
 };
