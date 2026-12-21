@@ -1,15 +1,30 @@
 import express from "express";
 import cors from "cors";
+import { toNodeHandler } from "better-auth/node";
 
 import env from "./config/env.js";
+import type { Auth } from "./config/auth.js";
 import routes from "./routes/index.js";
 import notFoundHandler from "./middlewares/notFoundHandler.js";
 import globalErrorHandler from "./middlewares/globalErrorHandler.js";
 
 const app = express();
 
-// Middleware — explicit origins and credentials for future auth cookies.
-// The Better Auth handler will be mounted before express.json() in Phase 2B.
+type AuthNodeHandler = ReturnType<typeof toNodeHandler>;
+
+let authHandler: AuthNodeHandler | null = null;
+
+/** Register the Better Auth handler once the database connection is open. */
+export const registerAuthHandler = (auth: Auth): void => {
+  authHandler = toNodeHandler(auth);
+};
+
+/** Remove any previously registered handler (e.g. before re-initialisation). */
+export const clearAuthHandler = (): void => {
+  authHandler = null;
+};
+
+// Middleware — explicit origins and credentials for Better Auth cookies.
 app.use(
   cors({
     origin: env.CORS_ORIGIN,
@@ -18,6 +33,20 @@ app.use(
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
+
+
+app.all("/api/auth/*splat", (req, res) => {
+  if (!authHandler) {
+    res.status(503).json({
+      success: false,
+      message:
+        "Authentication is not configured. Set BETTER_AUTH_SECRET and BETTER_AUTH_URL in api/.env and restart the server.",
+    });
+    return;
+  }
+  return authHandler(req, res);
+});
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
