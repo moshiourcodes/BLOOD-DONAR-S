@@ -1,3 +1,6 @@
+import mongoose from "mongoose";
+
+import { AppError } from "../../utils/AppError.js";
 import { IDonor } from "./donor.interface.js";
 import { Donor } from "./donor.model.js";
 
@@ -7,24 +10,24 @@ const getAllDonors = async () => {
 };
 
 const createDonor = async (payload: IDonor) => {
-  const existingDonor = await Donor.findOne({ donorCode: payload.donorCode });
-  if (existingDonor) {
-    throw new Error(
-      `Donor with code $ {playload . branchCode} already exists.`,
-    );
+  if (!payload || typeof payload !== "object") {
+    throw new AppError("Invalid donor payload", 400);
   }
+
+  // The previous lookup used a non-existent `donorCode` field. Creation is
+  // intentionally left to the Mongoose schema validators and unique indexes.
   const donor = await Donor.create(payload);
-
-  console.log("Donor created successfully:", donor);
-
   return donor;
 };
 
 const getDonorById = async (id: string) => {
-  const donor = await Donor.findById(id);
+  if (!mongoose.isValidObjectId(id)) {
+    throw new AppError("Invalid donor id", 400);
+  }
 
+  const donor = await Donor.findById(id);
   if (!donor) {
-    throw new Error(`Donor with id $ (id) not found.`);
+    throw new AppError("Donor not found", 404);
   }
 
   return donor;

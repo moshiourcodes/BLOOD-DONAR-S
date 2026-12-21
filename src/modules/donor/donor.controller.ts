@@ -53,7 +53,7 @@ const getDonorById = async (
 
     res.status(200).json({
       success: true,
-      message: "All donors retrieved successfully",
+      message: "Donor retrieved successfully",
       data: result,
     });
   } catch (error) {
