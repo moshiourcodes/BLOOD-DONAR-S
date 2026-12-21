@@ -4,6 +4,7 @@ import { toNodeHandler } from "better-auth/node";
 
 import env from "./config/env.js";
 import type { Auth } from "./config/auth.js";
+import { setAuthInstance } from "./config/authInstance.js";
 import routes from "./routes/index.js";
 import notFoundHandler from "./middlewares/notFoundHandler.js";
 import globalErrorHandler from "./middlewares/globalErrorHandler.js";
@@ -16,11 +17,13 @@ let authHandler: AuthNodeHandler | null = null;
 
 /** Register the Better Auth handler once the database connection is open. */
 export const registerAuthHandler = (auth: Auth): void => {
+  setAuthInstance(auth);
   authHandler = toNodeHandler(auth);
 };
 
 /** Remove any previously registered handler (e.g. before re-initialisation). */
 export const clearAuthHandler = (): void => {
+  setAuthInstance(null);
   authHandler = null;
 };
 

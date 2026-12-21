@@ -218,9 +218,31 @@ export const buildAuthOptions = (db: Db): BetterAuthOptions => {
   };
 };
 
-export const createAuth = (db: Db) => betterAuth(buildAuthOptions(db));
+/** Minimal shape of the verified JWT payload we rely on. */
+export interface VerifiedJwtPayload {
+  sub: string;
+  aud: string;
+  [claim: string]: unknown;
+}
 
-export type Auth = ReturnType<typeof createAuth>;
+/**
+ * The JWT plugin endpoints are not inferred when options are typed as the
+ * generic `BetterAuthOptions`, so expose the one endpoint this backend uses
+ * with an explicit, strict signature.
+ */
+export interface JwtAuthApi {
+  verifyJWT(input: {
+    body: { token: string };
+  }): Promise<{ payload: VerifiedJwtPayload | null }>;
+}
+
+const createBaseAuth = (db: Db) => betterAuth(buildAuthOptions(db));
+
+type BaseAuth = ReturnType<typeof createBaseAuth>;
+
+export type Auth = BaseAuth & { api: BaseAuth["api"] & JwtAuthApi };
+
+export const createAuth = (db: Db): Auth => createBaseAuth(db) as Auth;
 
 let cachedAuth: Auth | null = null;
 let cachedDb: Db | null = null;
