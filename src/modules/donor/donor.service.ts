@@ -10,14 +10,37 @@ const getAllDonors = async () => {
 };
 
 const createDonor = async (payload: IDonor) => {
-  if (!payload || typeof payload !== "object") {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new AppError("Invalid donor payload", 400);
   }
 
-  // The previous lookup used a non-existent `donorCode` field. Creation is
-  // intentionally left to the Mongoose schema validators and unique indexes.
-  const donor = await Donor.create(payload);
-  return donor;
+  const data: Record<string, unknown> = { ...payload };
+
+  // Keep the existing donorLocation field populated from the form's separate
+  // district/upazila inputs when no explicit location was supplied.
+  if (!data.donorLocation && data.district && data.upazila) {
+    data.donorLocation = `${String(data.upazila).trim()}, ${String(data.district).trim()}`;
+  }
+
+  // Optional enum/Date fields must be omitted rather than sent as empty strings.
+  if (data.gender === "") delete data.gender;
+  if (data.donationDate === "") delete data.donationDate;
+  if (data.donorInformation === undefined || data.donorInformation === null) {
+    data.donorInformation = "";
+  }
+
+  try {
+    return await Donor.create(data);
+  } catch (error) {
+    if (error instanceof mongoose.Error.ValidationError) {
+      const messages = Object.values(error.errors).map((issue) => issue.message);
+      throw new AppError(messages.join("; ") || "Invalid donor data", 400);
+    }
+    if (error instanceof mongoose.Error.CastError) {
+      throw new AppError("Invalid donation date", 400);
+    }
+    throw error;
+  }
 };
 
 const getDonorById = async (id: string) => {

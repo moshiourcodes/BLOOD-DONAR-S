@@ -2,6 +2,7 @@ import { Router } from "express";
 import { DonorRoutes } from "../modules/donor/donor.route.js";
 import { VolunteerRoutes } from "../modules/volunteer/volunteer.route.js";
 import { AdminRoutes } from "../modules/admin/admin.route.js";
+import { DonationRequestRoutes } from "../modules/donationRequest/donationRequest.route.js";
 
 const router = Router();
 
@@ -10,6 +11,10 @@ const moduleRoutes = [
     // DonorRoutes already declares /donors and /donors/:id
     path: "/",
     route: DonorRoutes,
+  },
+  {
+    path: "/donation-requests",
+    route: DonationRequestRoutes,
   },
   {
     path: "/volunteers",
