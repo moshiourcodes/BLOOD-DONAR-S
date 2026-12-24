@@ -3,6 +3,7 @@ import { DonorRoutes } from "../modules/donor/donor.route.js";
 import { VolunteerRoutes } from "../modules/volunteer/volunteer.route.js";
 import { AdminRoutes } from "../modules/admin/admin.route.js";
 import { DonationRequestRoutes } from "../modules/donationRequest/donationRequest.route.js";
+import { BloodRequestRoutes } from "../modules/bloodRequest/bloodRequest.route.js";
 
 const router = Router();
 
@@ -15,6 +16,10 @@ const moduleRoutes = [
   {
     path: "/donation-requests",
     route: DonationRequestRoutes,
+  },
+  {
+    path: "/blood-requests",
+    route: BloodRequestRoutes,
   },
   {
     path: "/volunteers",
