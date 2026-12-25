@@ -1,10 +1,12 @@
 import express from "express";
+
+import { requireAdmin } from "../../middlewares/requireRole.js";
 import { AdminController } from "./admin.controller.js";
 
 const router = express.Router();
 
-// Create a new admin
-router.post("/", AdminController.createAdmin);
+// Only an authenticated administrator (JWT + DB role) may create admins.
+router.post("/", requireAdmin, AdminController.createAdmin);
 
 // Get all admins
 router.get("/", AdminController.getAllAdmins);

@@ -5,6 +5,14 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const adminSchema = new Schema<IAdmin>(
   {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: false,
+      unique: true,
+      sparse: true,
+    },
+
     name: {
       type: String,
       required: [true, "Name is required"],
@@ -20,22 +28,31 @@ const adminSchema = new Schema<IAdmin>(
       match: [EMAIL_PATTERN, "Invalid email format"],
     },
 
+    passwordHash: {
+      type: String,
+      required: false,
+      select: false,
+    },
+
     phone: {
       type: String,
-      required: [true, "Phone is required"],
+      required: false,
       trim: true,
+      default: "",
     },
 
     adminLocation: {
       type: String,
-      required: [true, "Admin location is required"],
+      required: false,
       trim: true,
+      default: "",
     },
 
     adminInformation: {
       type: String,
-      required: [true, "Admin information is required"],
+      required: false,
       trim: true,
+      default: "",
     },
 
     adminStatus: {

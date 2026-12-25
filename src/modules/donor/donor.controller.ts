@@ -1,5 +1,8 @@
 
 import { NextFunction, Request, Response } from "express";
+
+import { sendError } from "../../utils/apiResponse.js";
+import { sendSuccess } from "../../utils/apiResponse.js";
 import { DonorService } from "./donor.service.js";
 
 const getAllDonors = async (
@@ -61,8 +64,40 @@ const getDonorById = async (
   }
 };
 
+const getMyProfile = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const authUser = req.authUser;
+    if (!authUser) {
+      sendError(res, 401, "Unauthorized");
+      return;
+    }
+
+    const donor = await DonorService.getDonorProfileForUser(authUser.id);
+
+    sendSuccess(res, "Donor profile retrieved successfully", {
+      id: String(donor._id),
+      userId: String(donor.userId),
+      name: donor.name,
+      email: authUser.email,
+      bloodGroup: donor.bloodGroup ?? null,
+      district: donor.district ?? null,
+      upazila: donor.upazila ?? null,
+      donorLocation: donor.donorLocation ?? null,
+      donorInformation: donor.donorInformation ?? "",
+      role: authUser.role,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const DonorController = {
   getAllDonors,
   createDonor,
   getDonorById,
+  getMyProfile,
 };

@@ -1,9 +1,11 @@
 import { NextFunction, Request, Response } from "express";
+
+import { sendSuccess } from "../../utils/apiResponse.js";
 import {
-  CreateVolunteerPayload,
   UpdateVolunteerPayload,
   VolunteerService,
 } from "./volunteer.service.js";
+import { validateCreateVolunteerPayload } from "./volunteer.validation.js";
 
 const createVolunteer = async (
   req: Request,
@@ -11,15 +13,35 @@ const createVolunteer = async (
   next: NextFunction,
 ) => {
   try {
-    const result = await VolunteerService.createVolunteer(
-      req.body as CreateVolunteerPayload,
-    );
+    const input = validateCreateVolunteerPayload(req.body);
+    const result = await VolunteerService.createVolunteer(input);
 
     res.status(201).json({
       success: true,
       message: "Volunteer created successfully",
       data: result,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getMyProfile = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const authUser = req.authUser;
+    if (!authUser) {
+      res.status(401).json({ success: false, message: "Unauthorized" });
+      return;
+    }
+
+    const volunteer = await VolunteerService.getVolunteerProfileForUser(
+      authUser.id,
+    );
+    sendSuccess(res, "Volunteer profile retrieved successfully", volunteer);
   } catch (error) {
     next(error);
   }
@@ -105,6 +127,7 @@ const deleteVolunteer = async (
 
 export const VolunteerController = {
   createVolunteer,
+  getMyProfile,
   getAllVolunteers,
   getVolunteerById,
   updateVolunteer,

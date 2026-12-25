@@ -78,6 +78,14 @@ import {
 /** Mongoose's `Donor` model maps to the existing `donors` collection. */
 const donorSchema = new Schema<IDonor>(
   {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: false,
+      unique: true,
+      sparse: true,
+    },
+
     name: {
       type: String,
       required: [true, "Full name is required"],
@@ -86,14 +94,14 @@ const donorSchema = new Schema<IDonor>(
 
     phone: {
       type: String,
-      required: [true, "Phone number is required"],
+      required: false,
       trim: true,
       match: [DONOR_PHONE_PATTERN, "Enter a valid Bangladesh phone number"],
     },
 
     bloodGroup: {
       type: String,
-      required: [true, "Blood group is required"],
+      required: false,
       enum: {
         values: DONOR_BLOOD_GROUPS,
         message: "Select a valid blood group",
@@ -111,13 +119,13 @@ const donorSchema = new Schema<IDonor>(
 
     district: {
       type: String,
-      required: [true, "District is required"],
+      required: false,
       trim: true,
     },
 
     upazila: {
       type: String,
-      required: [true, "Upazila is required"],
+      required: false,
       trim: true,
     },
 

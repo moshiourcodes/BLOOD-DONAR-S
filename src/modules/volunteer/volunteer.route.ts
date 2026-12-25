@@ -1,10 +1,15 @@
 import express from "express";
+
+import { requireAdmin, requireVolunteer } from "../../middlewares/requireRole.js";
 import { VolunteerController } from "./volunteer.controller.js";
 
 const router = express.Router();
 
-// Create a new volunteer
-router.post("/", VolunteerController.createVolunteer);
+// Authenticated volunteer's own profile from MongoDB `volunteers` (before /:id)
+router.get("/me", requireVolunteer, VolunteerController.getMyProfile);
+
+// Only an authenticated administrator (JWT + DB role) may create volunteers.
+router.post("/", requireAdmin, VolunteerController.createVolunteer);
 
 // Get all volunteers
 router.get("/", VolunteerController.getAllVolunteers);

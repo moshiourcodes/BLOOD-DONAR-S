@@ -1,4 +1,4 @@
-// import { Types } from "mongoose";
+import type { Types } from "mongoose";
 
 // export interface IDonor {
 //   [x: string]: unknown;
@@ -40,12 +40,15 @@ export type DonorBloodGroup = (typeof DONOR_BLOOD_GROUPS)[number];
 export const DONOR_PHONE_PATTERN = /^01[3-9]\d{8}$/;
 
 export interface IDonor {
+  /** Link to the authenticated Better Auth user in the `user` collection. */
+  userId?: Types.ObjectId | string;
   name: string;
-  phone: string;
-  bloodGroup: DonorBloodGroup;
+  /** Required by the donor registration forms; optional for auto-created profiles. */
+  phone?: string;
+  bloodGroup?: DonorBloodGroup;
   gender?: DonorGender;
-  district: string;
-  upazila: string;
+  district?: string;
+  upazila?: string;
   /** Legacy location field; derived from upazila + district when omitted. */
   donorLocation?: string;
   donationDate?: Date;

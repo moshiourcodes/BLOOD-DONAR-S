@@ -1,4 +1,8 @@
+import type { Types } from "mongoose";
+
 export interface IVolunteer {
+  /** Link to the Better Auth user in the `user` collection. */
+  userId?: Types.ObjectId | string;
   name: string;
   email: string;
   phone: string;

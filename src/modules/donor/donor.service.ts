@@ -1,8 +1,23 @@
 import mongoose from "mongoose";
 
 import { AppError } from "../../utils/AppError.js";
-import { IDonor } from "./donor.interface.js";
+import { DONOR_BLOOD_GROUPS, IDonor } from "./donor.interface.js";
 import { Donor } from "./donor.model.js";
+
+export interface SignupDonorSource {
+  id: string;
+  name: string;
+  role?: string;
+  bloodGroup?: string | null;
+  district?: string | null;
+  upazila?: string | null;
+}
+
+const isDuplicateKey = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  (error as { code?: unknown }).code === 11000;
 
 const getAllDonors = async () => {
   const donors = await Donor.find();
@@ -56,8 +71,70 @@ const getDonorById = async (id: string) => {
   return donor;
 };
 
+/**
+ * Idempotently create the donor profile linked to a newly registered donor.
+ * Never runs for Admin/Volunteer roles and never creates duplicates.
+ */
+const createDonorProfileForUser = async (
+  source: SignupDonorSource,
+) => {
+  if (source.role !== undefined && source.role !== "donor") return null;
+  if (!mongoose.isValidObjectId(source.id)) return null;
+
+  const userId = new mongoose.Types.ObjectId(source.id);
+  const existing = await Donor.findOne({ userId }).lean();
+  if (existing) return existing;
+
+  const payload: Record<string, unknown> = {
+    userId,
+    name: source.name,
+    donorInformation: "",
+  };
+
+  if (
+    typeof source.bloodGroup === "string" &&
+    (DONOR_BLOOD_GROUPS as readonly string[]).includes(source.bloodGroup)
+  ) {
+    payload.bloodGroup = source.bloodGroup;
+  }
+
+  const district =
+    typeof source.district === "string" ? source.district.trim() : "";
+  const upazila =
+    typeof source.upazila === "string" ? source.upazila.trim() : "";
+  if (district) payload.district = district;
+  if (upazila) payload.upazila = upazila;
+  if (district && upazila) {
+    payload.donorLocation = `${upazila}, ${district}`;
+  }
+
+  try {
+    return await Donor.create(payload);
+  } catch (error) {
+    if (isDuplicateKey(error)) {
+      return await Donor.findOne({ userId }).lean();
+    }
+    throw error;
+  }
+};
+
+/** Retrieve only the donor profile linked to the authenticated user's ID. */
+const getDonorProfileForUser = async (userId: string) => {
+  if (!mongoose.isValidObjectId(userId)) {
+    throw new AppError("Invalid user id", 400);
+  }
+
+  const donor = await Donor.findOne({ userId }).lean();
+  if (!donor) {
+    throw new AppError("Donor profile not found", 404);
+  }
+  return donor;
+};
+
 export const DonorService = {
   getAllDonors,
   createDonor,
   getDonorById,
+  createDonorProfileForUser,
+  getDonorProfileForUser,
 };

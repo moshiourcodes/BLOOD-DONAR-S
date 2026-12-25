@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -5,8 +6,60 @@ import { jwt } from "better-auth/plugins/jwt";
 import mongoose from "mongoose";
 import type { Db } from "mongodb";
 
+import { DonorService } from "../modules/donor/donor.service.js";
 import { User } from "../modules/user/user.model.js";
 import env from "./env.js";
+
+interface CreatedAuthUser {
+  id?: string;
+  _id?: string;
+  name: string;
+  role?: string;
+  bloodGroup?: string | null;
+  district?: string | null;
+  upazila?: string | null;
+}
+
+/**
+ * Internal headers used only by trusted server-side role provisioning.
+ * Each role has its own header and HMAC scope so a token for one privileged
+ * role cannot be used to create an identity for another.
+ */
+export const TRUSTED_ADMIN_HEADER = "x-bloodbondu-trusted-admin";
+export const TRUSTED_VOLUNTEER_HEADER = "x-bloodbondu-trusted-volunteer";
+
+type PrivilegedRole = "admin" | "volunteer";
+
+const getTrustedRoleHeaderValue = (role: PrivilegedRole): string =>
+  createHmac("sha256", env.BETTER_AUTH_SECRET ?? "")
+    .update(`bloodbondu-trusted-${role}-provisioning`)
+    .digest("hex");
+
+export const getTrustedAdminHeaderValue = (): string =>
+  getTrustedRoleHeaderValue("admin");
+
+export const getTrustedVolunteerHeaderValue = (): string =>
+  getTrustedRoleHeaderValue("volunteer");
+
+const isTrustedRoleContext = (
+  context: { headers?: Headers } | null,
+  role: PrivilegedRole,
+): boolean => {
+  const header =
+    role === "admin" ? TRUSTED_ADMIN_HEADER : TRUSTED_VOLUNTEER_HEADER;
+  const expected = getTrustedRoleHeaderValue(role);
+  const provided = context?.headers?.get(header);
+  if (!provided || provided.length !== expected.length) return false;
+  return timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+};
+
+const getTrustedProvisionedRole = (context: {
+  headers?: Headers;
+} | null): PrivilegedRole | null => {
+  if (isTrustedRoleContext(context, "admin")) return "admin";
+  if (isTrustedRoleContext(context, "volunteer")) return "volunteer";
+  return null;
+};
 
 const MIN_SECRET_LENGTH = 32;
 const DEFAULT_SECRET = "better-auth-secret-12345678901234567890";
@@ -170,15 +223,59 @@ export const buildAuthOptions = (db: Db): BetterAuthOptions => {
     databaseHooks: {
       user: {
         create: {
-          // Defense in depth: every new identity gets the donor role and active
-          // status even if a future endpoint forwards extra fields.
-          before: async (user) => ({
+          // Public signups always get donor/active. Only trusted server-side
+          // provisioning carrying the role-specific HMAC-derived header may
+          // create an admin or volunteer identity.
+          before: async (user, context) => ({
             data: {
               ...user,
-              role: "donor",
+              role: getTrustedProvisionedRole(context) ?? "donor",
               status: "active",
             },
           }),
+          after: async (user) => {
+            const created = user as unknown as CreatedAuthUser;
+            const userId = String(created.id ?? created._id ?? "");
+            if (created.role !== "donor" || !mongoose.isValidObjectId(userId)) {
+              return;
+            }
+
+            try {
+              await DonorService.createDonorProfileForUser({
+                id: userId,
+                name: created.name,
+                role: created.role,
+                bloodGroup: created.bloodGroup,
+                district: created.district,
+                upazila: created.upazila,
+              });
+            } catch (error) {
+              // Roll back the auth identity so no orphan user remains when the
+              // linked donor profile cannot be created.
+              console.error(
+                "Donor profile creation failed during signup:",
+                error instanceof Error ? error.message : "unknown error",
+              );
+              await User.findByIdAndDelete(userId).catch(() => undefined);
+              await mongoose.connection.db
+                ?.collection("account")
+                .deleteMany({ userId })
+                .catch(() => undefined);
+              throw new APIError("INTERNAL_SERVER_ERROR", {
+                message: "Registration could not be completed. Please try again.",
+              });
+            }
+          },
+        },
+        update: {
+          // Defense in depth: no update endpoint can change a user's role or
+          // status, even if additional fields or plugins change later.
+          before: async (user) => {
+            const data: Record<string, unknown> = { ...user };
+            delete data.role;
+            delete data.status;
+            return { data: data as typeof user };
+          },
         },
       },
       session: {

@@ -5,6 +5,14 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const volunteerSchema = new Schema<IVolunteer>(
   {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: false,
+      unique: true,
+      sparse: true,
+    },
+
     name: {
       type: String,
       required: [true, "Name is required"],

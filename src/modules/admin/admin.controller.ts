@@ -4,6 +4,7 @@ import {
   UpdateAdminPayload,
   AdminService,
 } from "./admin.service.js";
+import { validateCreateAdminPayload } from "./admin.validation.js";
 
 const createAdmin = async (
   req: Request,
@@ -11,7 +12,8 @@ const createAdmin = async (
   next: NextFunction,
 ) => {
   try {
-    const result = await AdminService.createAdmin(req.body as CreateAdminPayload);
+    const input = validateCreateAdminPayload(req.body);
+    const result = await AdminService.createAdmin(input as CreateAdminPayload);
 
     res.status(201).json({
       success: true,
