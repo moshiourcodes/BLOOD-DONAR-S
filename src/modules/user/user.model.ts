@@ -2,6 +2,7 @@ import mongoose, { Schema } from "mongoose";
 
 import {
   BLOOD_GROUPS,
+  NORMAL_ROLES,
   USER_ROLES,
   USER_STATUSES,
   type IUser,
@@ -53,6 +54,12 @@ const userSchema = new Schema<IUser>(
       default: "donor",
       required: true,
       index: true,
+    },
+
+    baseRole: {
+      type: String,
+      enum: NORMAL_ROLES,
+      required: false,
     },
 
     status: {

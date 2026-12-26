@@ -1,7 +1,13 @@
 import { AppError } from "../../utils/AppError.js";
-import { IUser, type UserRole, type UserStatus } from "./user.interface.js";
+import {
+  isNormalRole,
+  type IUser,
+  type NormalRole,
+  type UserRole,
+  type UserStatus,
+} from "./user.interface.js";
 import { User } from "./user.model.js";
-import type { ListQuery } from "./user.validation.js";
+import type { ListQuery, RoleChangeInput } from "./user.validation.js";
 
 type StoredUser = IUser & { _id: import("mongoose").Types.ObjectId };
 
@@ -12,6 +18,7 @@ const toUserResponse = (doc: StoredUser) => ({
   email: doc.email,
   avatar: doc.avatar ?? null,
   role: doc.role,
+  baseRole: doc.baseRole ?? null,
   status: doc.status,
   bloodGroup: doc.bloodGroup ?? null,
   district: doc.district ?? null,
@@ -81,36 +88,98 @@ const updateUserStatus = async (
 };
 
 /**
- * Allowed role promotions per §10.2:
- * - Donor → Volunteer
- * - Donor or Volunteer → Admin
- * Demotions and self changes are rejected.
+ * Remove Admin privileges and restore the user's original role.
+ * A Volunteer with Admin privileges is restored to Volunteer, never Donor.
+ * Guards against self-removal and removing the last administrator.
+ */
+const removeAdminRole = async (
+  actorId: string,
+  targetId: string,
+): Promise<ReturnType<typeof toUserResponse>> => {
+  if (actorId === targetId) {
+    throw new AppError("You cannot remove your own admin privileges", 400);
+  }
+
+  const existing = await findByIdOrThrow(targetId);
+  if (existing.role !== "admin") {
+    throw new AppError("User does not hold the admin role", 409);
+  }
+
+  const adminCount = await User.countDocuments({ role: "admin" });
+  if (adminCount <= 1) {
+    throw new AppError("Cannot remove the last administrator", 409);
+  }
+
+  const restoredRole: NormalRole =
+    existing.baseRole === "volunteer" ? "volunteer" : "donor";
+  const updated = await User.findByIdAndUpdate(
+    targetId,
+    { $set: { role: restoredRole }, $unset: { baseRole: "" } },
+    { new: true, runValidators: true },
+  ).lean<StoredUser>();
+
+  if (!updated) throw new AppError("User not found", 404);
+  return toUserResponse(updated);
+};
+
+/**
+ * Admin-only role management for the three supported roles:
+ * - Donor ↔ Volunteer (normal role change, `baseRole` cleared)
+ * - Donor or Volunteer → Admin (`baseRole` stores the original role)
+ * - Admin → original Donor/Volunteer via `{ removeRole: "admin" }`
  */
 const updateUserRole = async (
   actorId: string,
   targetId: string,
-  role: UserRole,
+  input: RoleChangeInput,
 ) => {
+  if (input.type === "remove") {
+    return removeAdminRole(actorId, targetId);
+  }
+
+  const existing = await findByIdOrThrow(targetId);
+  const role: UserRole = input.role;
+  if (existing.role === role) return toUserResponse(existing);
+
   if (actorId === targetId) {
     throw new AppError("You cannot change your own role", 400);
   }
-  const existing = await findByIdOrThrow(targetId);
-  if (existing.role === role) return toUserResponse(existing);
 
-  const allowed =
-    (existing.role === "donor" && (role === "volunteer" || role === "admin")) ||
-    (existing.role === "volunteer" && role === "admin");
-
-  if (!allowed) {
+  // Admin privileges are removed through removeRole so the stored baseRole is
+  // restored instead of blindly assigning a normal role.
+  if (existing.role === "admin") {
     throw new AppError(
-      "Only Donor → Volunteer, Donor → Admin and Volunteer → Admin are allowed",
+      "Use removeRole to remove admin privileges and restore the original role",
       400,
     );
   }
 
+  if (!isNormalRole(existing.role)) {
+    throw new AppError("Unsupported user role", 400);
+  }
+
+  if (isNormalRole(role)) {
+    // Donor ↔ Volunteer: keep baseRole unset so later admin promotion stores
+    // the correct current role.
+    const updated = await User.findByIdAndUpdate(
+      targetId,
+      { $set: { role }, $unset: { baseRole: "" } },
+      { new: true, runValidators: true },
+    ).lean<StoredUser>();
+    if (!updated) throw new AppError("User not found", 404);
+    return toUserResponse(updated);
+  }
+
+  // Promote Donor or Volunteer to Admin; preserve original role in `baseRole`.
+  if (existing.status !== "active") {
+    throw new AppError("Only active users can be promoted to admin", 409);
+  }
+
+  const baseRole: NormalRole = existing.role;
+
   const updated = await User.findByIdAndUpdate(
     targetId,
-    { $set: { role } },
+    { $set: { role: "admin", baseRole } },
     { new: true, runValidators: true },
   ).lean<StoredUser>();
 

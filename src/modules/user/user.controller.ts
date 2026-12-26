@@ -5,9 +5,9 @@ import { sendSuccess } from "../../utils/apiResponse.js";
 import { UserService } from "./user.service.js";
 import {
   parseListQuery,
+  validateRoleChangePayload,
   validateUpdateProfilePayload,
   validateUserId,
-  validateUserRolePayload,
   validateUserStatusPayload,
 } from "./user.validation.js";
 
@@ -48,7 +48,7 @@ const updateStatus = handle(async (req, res) => {
 
 const updateRole = handle(async (req, res) => {
   const id = validateUserId(String(req.params.id));
-  const role = validateUserRolePayload(req.body);
+  const role = validateRoleChangePayload(req.body);
   const result = await UserService.updateUserRole(authenticatedId(req), id, role);
   sendSuccess(res, "User role updated successfully", result);
 });
