@@ -3,7 +3,9 @@ import { NextFunction, Request, Response } from "express";
 
 import { sendError } from "../../utils/apiResponse.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
+import { AppError } from "../../utils/AppError.js";
 import { DonorService } from "./donor.service.js";
+import { validateDonorRegistration } from "./donor.validation.js";
 
 const getAllDonors = async (
   req: Request,
@@ -29,7 +31,10 @@ const createDonor = async (
   next: NextFunction
 ) => {
   try {
-    const result = await DonorService.createDonor(req.body);
+    const actor = req.authUser;
+    if (!actor) throw new AppError("Unauthorized", 401);
+    const input = validateDonorRegistration(req.body);
+    const result = await DonorService.registerDonorForUser(actor, input);
 
     res.status(201).json({
       success: true,
@@ -95,9 +100,29 @@ const getMyProfile = async (
   }
 };
 
+const getMyRegistration = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const authUser = req.authUser;
+    if (!authUser) {
+      sendError(res, 401, "Unauthorized");
+      return;
+    }
+
+    const registration = await DonorService.getDonorRegistrationForUser(authUser.id);
+    sendSuccess(res, "Donor registration retrieved successfully", registration);
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const DonorController = {
   getAllDonors,
   createDonor,
   getDonorById,
   getMyProfile,
+  getMyRegistration,
 };

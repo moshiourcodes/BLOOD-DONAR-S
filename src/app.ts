@@ -3,6 +3,7 @@ import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
 
 import env from "./config/env.js";
+import { FundingController } from "./modules/funding/funding.controller.js";
 import type { Auth } from "./config/auth.js";
 import { setAuthInstance } from "./config/authInstance.js";
 import routes from "./routes/index.js";
@@ -33,7 +34,7 @@ app.use(
     origin: env.CORS_ORIGIN,
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "stripe-signature"],
   }),
 );
 
@@ -49,6 +50,14 @@ app.all("/api/auth/*splat", (req, res) => {
   }
   return authHandler(req, res);
 });
+
+// Stripe webhooks require the exact raw body for signature verification;
+// this must be registered before express.json().
+app.post(
+  "/api/v1/funding/webhook",
+  express.raw({ type: "application/json" }),
+  FundingController.webhook,
+);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

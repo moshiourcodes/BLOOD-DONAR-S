@@ -20,6 +20,10 @@ export interface EnvConfig {
   CHATBOT_API_KEY?: string;
   IMAGEBB_API_KEY?: string;
   STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  /** Three-letter ISO currency for Stripe Checkout; default BDT. */
+  STRIPE_CURRENCY?: string;
+  FRONTEND_URL?: string;
 }
 
 const required = (key: string): string => {
@@ -89,6 +93,9 @@ const env: EnvConfig = {
   CHATBOT_API_KEY: optional("CHATBOT_API_KEY"),
   IMAGEBB_API_KEY: optional("IMAGEBB_API_KEY"),
   STRIPE_SECRET_KEY: optional("STRIPE_SECRET_KEY"),
+  STRIPE_WEBHOOK_SECRET: optional("STRIPE_WEBHOOK_SECRET"),
+  STRIPE_CURRENCY: optional("STRIPE_CURRENCY"),
+  FRONTEND_URL: optional("FRONTEND_URL"),
 };
 
 export default env;

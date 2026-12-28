@@ -11,6 +11,22 @@ import type { ListQuery, RoleChangeInput } from "./user.validation.js";
 
 type StoredUser = IUser & { _id: import("mongoose").Types.ObjectId };
 
+/**
+ * Serialize admin-privilege removals in this process so two simultaneous
+ * requests cannot both pass the last-admin check. Combined with the conditional
+ * update and post-update verification below, this keeps at least one admin
+ * without requiring a replica-set transaction.
+ */
+let adminRemovalQueue: Promise<unknown> = Promise.resolve();
+const withAdminRemovalLock = <T>(task: () => Promise<T>): Promise<T> => {
+  const run = adminRemovalQueue.then(task, task);
+  adminRemovalQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+};
+
 /** Safe user projection: never includes credential accounts or secrets. */
 const toUserResponse = (doc: StoredUser) => ({
   id: String(doc._id),
@@ -95,32 +111,53 @@ const updateUserStatus = async (
 const removeAdminRole = async (
   actorId: string,
   targetId: string,
-): Promise<ReturnType<typeof toUserResponse>> => {
-  if (actorId === targetId) {
-    throw new AppError("You cannot remove your own admin privileges", 400);
-  }
+): Promise<ReturnType<typeof toUserResponse>> =>
+  withAdminRemovalLock(async () => {
+    if (actorId === targetId) {
+      throw new AppError("You cannot remove your own admin privileges", 400);
+    }
 
-  const existing = await findByIdOrThrow(targetId);
-  if (existing.role !== "admin") {
-    throw new AppError("User does not hold the admin role", 409);
-  }
+    const existing = await findByIdOrThrow(targetId);
+    if (existing.role !== "admin") {
+      throw new AppError("User does not hold the admin role", 409);
+    }
 
-  const adminCount = await User.countDocuments({ role: "admin" });
-  if (adminCount <= 1) {
-    throw new AppError("Cannot remove the last administrator", 409);
-  }
+    const adminCount = await User.countDocuments({ role: "admin" });
+    if (adminCount <= 1) {
+      throw new AppError("Cannot remove the last administrator", 409);
+    }
 
-  const restoredRole: NormalRole =
-    existing.baseRole === "volunteer" ? "volunteer" : "donor";
-  const updated = await User.findByIdAndUpdate(
-    targetId,
-    { $set: { role: restoredRole }, $unset: { baseRole: "" } },
-    { new: true, runValidators: true },
-  ).lean<StoredUser>();
+    const restoredRole: NormalRole =
+      existing.baseRole === "volunteer" ? "volunteer" : "donor";
 
-  if (!updated) throw new AppError("User not found", 404);
-  return toUserResponse(updated);
-};
+    // Conditional update prevents a concurrent role change from being overwritten.
+    const updated = await User.findOneAndUpdate(
+      { _id: targetId, role: "admin" },
+      { $set: { role: restoredRole }, $unset: { baseRole: "" } },
+      { new: true, runValidators: true },
+    ).lean<StoredUser>();
+    if (!updated) {
+      throw new AppError("User does not hold the admin role", 409);
+    }
+
+    // Compensating check for cross-process races without requiring a
+    // replica-set transaction: never let the last administrator be removed.
+    const remainingAdmins = await User.countDocuments({ role: "admin" });
+    if (remainingAdmins === 0) {
+      await User.findOneAndUpdate(
+        { _id: targetId, role: restoredRole },
+        {
+          $set: {
+            role: "admin",
+            ...(existing.baseRole ? { baseRole: existing.baseRole } : {}),
+          },
+        },
+      ).catch(() => undefined);
+      throw new AppError("Cannot remove the last administrator", 409);
+    }
+
+    return toUserResponse(updated);
+  });
 
 /**
  * Admin-only role management for the three supported roles:
@@ -161,12 +198,14 @@ const updateUserRole = async (
   if (isNormalRole(role)) {
     // Donor ↔ Volunteer: keep baseRole unset so later admin promotion stores
     // the correct current role.
-    const updated = await User.findByIdAndUpdate(
-      targetId,
+    const updated = await User.findOneAndUpdate(
+      { _id: targetId, role: existing.role },
       { $set: { role }, $unset: { baseRole: "" } },
       { new: true, runValidators: true },
     ).lean<StoredUser>();
-    if (!updated) throw new AppError("User not found", 404);
+    if (!updated) {
+      throw new AppError("User role changed concurrently; please retry", 409);
+    }
     return toUserResponse(updated);
   }
 
@@ -177,13 +216,15 @@ const updateUserRole = async (
 
   const baseRole: NormalRole = existing.role;
 
-  const updated = await User.findByIdAndUpdate(
-    targetId,
+  const updated = await User.findOneAndUpdate(
+    { _id: targetId, role: existing.role },
     { $set: { role: "admin", baseRole } },
     { new: true, runValidators: true },
   ).lean<StoredUser>();
 
-  if (!updated) throw new AppError("User not found", 404);
+  if (!updated) {
+    throw new AppError("User role changed concurrently; please retry", 409);
+  }
   return toUserResponse(updated);
 };
 

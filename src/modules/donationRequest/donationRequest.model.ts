@@ -15,6 +15,21 @@ const donationRequestSchema = new Schema<IDonationRequest>(
       index: true,
     },
 
+    // Optional aliases for legacy records created before ownership was
+    // standardized on `requesterId`. Creation never writes these fields.
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: false,
+      sparse: true,
+    },
+    donorId: {
+      type: Schema.Types.ObjectId,
+      ref: "Donor",
+      required: false,
+      sparse: true,
+    },
+
     requesterName: {
       type: String,
       required: true,

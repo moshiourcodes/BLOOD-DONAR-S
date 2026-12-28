@@ -1,7 +1,8 @@
-import type { Types } from "mongoose";
+import mongoose, { type Types } from "mongoose";
 
 import type { AuthenticatedUser } from "../../types/auth.js";
 import { AppError } from "../../utils/AppError.js";
+import { Donor } from "../donor/donor.model.js";
 import {
   type CreateDonationRequestInput,
   type DonationRequestStatus,
@@ -22,6 +23,54 @@ type StoredRequest = IDonationRequest & { _id: Types.ObjectId };
 type RequestFilter = {
   status?: DonationRequestStatus;
   requesterId?: string | Types.ObjectId;
+  $or?: Array<Record<string, unknown>>;
+};
+
+const OWNERSHIP_FIELDS = ["requesterId", "userId", "donorId"] as const;
+
+/**
+ * Ownership IDs for the authenticated donor: their Better Auth user ID plus
+ * the linked `donors` profile ID, if one exists. Legacy `donors.userId`
+ * values stored as strings are matched alongside ObjectId values so existing
+ * relationships are never silently dropped.
+ */
+const getOwnershipIds = async (actor: AuthenticatedUser): Promise<string[]> => {
+  const ids = new Set<string>([actor.id]);
+  if (mongoose.isValidObjectId(actor.id)) {
+    const donors = await Donor.find({
+      $expr: { $eq: [{ $toString: { $ifNull: ["$userId", ""] } }, actor.id] },
+    })
+      .select("_id")
+      .lean();
+    for (const donor of donors) ids.add(String(donor._id));
+  }
+  return [...ids];
+};
+
+/**
+ * Match `requesterId` and legacy `userId`/`donorId` ownership fields.
+ * `$expr` with `$toString` also matches legacy records whose ID fields were
+ * stored as plain strings (Mongoose would otherwise cast the query to
+ * ObjectId and miss them). Only `donationrequests` documents are ever queried.
+ */
+const ownershipCondition = (ids: string[]): Record<string, unknown> => ({
+  $or: [
+    ...OWNERSHIP_FIELDS.flatMap((field) =>
+      ids.map((id) => ({ [field]: id })),
+    ),
+    ...OWNERSHIP_FIELDS.map((field) => ({
+      $expr: {
+        $in: [{ $toString: { $ifNull: [`$${field}`, ""] } }, ids],
+      },
+    })),
+  ],
+});
+
+const isOwnRequest = (doc: StoredRequest, ids: string[]): boolean => {
+  const documentIds = [doc.requesterId, doc.userId, doc.donorId]
+    .filter((value): value is Types.ObjectId | string => value !== undefined && value !== null)
+    .map(String);
+  return ids.some((id) => documentIds.includes(id));
 };
 
 const REQUEST_NOT_FOUND = "Donation request not found";
@@ -76,12 +125,12 @@ const findByIdOrThrow = async (id: string): Promise<StoredRequest> => {
   return doc;
 };
 
-const assertOwnerOrAdmin = (
+const assertOwnerOrAdmin = async (
   doc: StoredRequest,
   actor: AuthenticatedUser,
-): void => {
+): Promise<void> => {
   if (actor.role === "admin") return;
-  if (String(doc.requesterId) !== actor.id) {
+  if (!isOwnRequest(doc, await getOwnershipIds(actor))) {
     throw new AppError("You can only manage your own donation requests", 403);
   }
 };
@@ -131,7 +180,7 @@ const listOwnRequests = async (
   actor: AuthenticatedUser,
   query: ListQuery,
 ): Promise<PaginatedRequests<PrivateDonationRequest>> => {
-  const filter: RequestFilter = { requesterId: actor.id };
+  const filter: RequestFilter = ownershipCondition(await getOwnershipIds(actor));
   if (query.status) filter.status = query.status;
   return findRequests(filter, query, toPrivateResponse);
 };
@@ -144,8 +193,9 @@ const getRequestById = async (
 
   // A donor sees full details of their own request, or of a pending request
   // they may wish to donate to. Other non-pending requests remain private.
-  if (actor.role === "donor" && String(doc.requesterId) !== actor.id) {
-    if (doc.status !== "pending") {
+  if (actor.role === "donor") {
+    const ownIds = await getOwnershipIds(actor);
+    if (!isOwnRequest(doc, ownIds) && doc.status !== "pending") {
       throw new AppError("You are not authorized to view this donation request", 403);
     }
   }
@@ -178,7 +228,7 @@ const updateRequest = async (
   input: UpdateDonationRequestInput,
 ): Promise<PrivateDonationRequest> => {
   const existing = await findByIdOrThrow(id);
-  assertOwnerOrAdmin(existing, actor);
+  await assertOwnerOrAdmin(existing, actor);
 
   if (existing.status !== "pending") {
     throw new AppError("Only pending donation requests can be edited", 409);
@@ -205,7 +255,7 @@ const deleteRequest = async (
   actor: AuthenticatedUser,
 ): Promise<void> => {
   const existing = await findByIdOrThrow(id);
-  assertOwnerOrAdmin(existing, actor);
+  await assertOwnerOrAdmin(existing, actor);
 
   if (existing.status !== "pending") {
     throw new AppError("Only pending donation requests can be deleted", 409);
@@ -263,7 +313,7 @@ const updateRequestStatus = async (
   // Volunteers and admins may update status on any request; donors only on
   // their own in-progress requests.
   if (actor.role === "donor") {
-    assertOwnerOrAdmin(existing, actor);
+    await assertOwnerOrAdmin(existing, actor);
   }
 
   if (existing.status !== "inprogress") {

@@ -21,6 +21,9 @@ export type DonationRequestStatus = (typeof DONATION_REQUEST_STATUSES)[number];
 export interface IDonationRequest {
   _id?: Types.ObjectId;
   requesterId: Types.ObjectId | string;
+  /** Legacy ownership aliases, tolerated when reading older records. */
+  userId?: Types.ObjectId | string;
+  donorId?: Types.ObjectId | string;
   requesterName: string;
   requesterEmail: string;
   recipientName: string;

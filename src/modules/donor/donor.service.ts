@@ -1,8 +1,10 @@
 import mongoose from "mongoose";
 
+import type { AuthenticatedUser } from "../../types/auth.js";
 import { AppError } from "../../utils/AppError.js";
 import { DONOR_BLOOD_GROUPS, IDonor } from "./donor.interface.js";
 import { Donor } from "./donor.model.js";
+import type { DonorRegistrationInput } from "./donor.validation.js";
 
 export interface SignupDonorSource {
   id: string;
@@ -131,9 +133,93 @@ const getDonorProfileForUser = async (userId: string) => {
   return donor;
 };
 
+/** Safe registration projection for the authenticated donor's own dashboard. */
+const toRegistrationResponse = (doc: IDonor & { _id: unknown }) => ({
+  id: String(doc._id),
+  userId: doc.userId ? String(doc.userId) : null,
+  name: doc.name,
+  phone: doc.phone ?? null,
+  bloodGroup: doc.bloodGroup ?? null,
+  gender: doc.gender ?? null,
+  district: doc.district ?? null,
+  upazila: doc.upazila ?? null,
+  donorLocation: doc.donorLocation ?? null,
+  donationDate: doc.donationDate ?? null,
+  donationStatus: doc.donationStatus ?? "pending",
+  donorInformation: doc.donorInformation ?? "",
+  registrationDate: doc.createdAt ?? null,
+  createdAt: doc.createdAt ?? null,
+  updatedAt: doc.updatedAt ?? null,
+});
+
+/**
+ * Idempotent donor registration for the authenticated Better Auth user.
+ * Updates the existing linked profile (e.g. the auto-created signup profile)
+ * instead of creating a duplicate, and never trusts a client-supplied userId.
+ */
+const registerDonorForUser = async (
+  actor: AuthenticatedUser,
+  input: DonorRegistrationInput,
+) => {
+  if (!mongoose.isValidObjectId(actor.id)) {
+    throw new AppError("Invalid authenticated user id", 401);
+  }
+  if (actor.status !== "active") {
+    throw new AppError("Blocked accounts cannot register as donors", 403);
+  }
+
+  const userId = new mongoose.Types.ObjectId(actor.id);
+  const update = {
+    ...input,
+    donorLocation: `${input.upazila}, ${input.district}`,
+  };
+
+  try {
+    const doc = await Donor.findOneAndUpdate(
+      { userId },
+      {
+        $set: update,
+        $setOnInsert: { userId, donationStatus: "pending" },
+      },
+      { upsert: true, new: true, runValidators: true },
+    ).lean<IDonor & { _id: unknown }>();
+
+    if (!doc) throw new AppError("Unable to save donor registration", 500);
+    return toRegistrationResponse(doc);
+  } catch (error) {
+    if (isDuplicateKey(error)) {
+      // Concurrent first-time upsert: fall back to updating the existing row.
+      const existing = await Donor.findOneAndUpdate(
+        { userId },
+        { $set: update },
+        { new: true, runValidators: true },
+      ).lean<IDonor & { _id: unknown }>();
+      if (!existing) throw new AppError("Unable to save donor registration", 500);
+      return toRegistrationResponse(existing);
+    }
+    if (error instanceof mongoose.Error.ValidationError) {
+      const messages = Object.values(error.errors).map((issue) => issue.message);
+      throw new AppError(messages.join("; ") || "Invalid donor data", 400);
+    }
+    throw error;
+  }
+};
+
+/** Retrieve only the authenticated user's linked donor registration. */
+const getDonorRegistrationForUser = async (userId: string) => {
+  if (!mongoose.isValidObjectId(userId)) {
+    throw new AppError("Invalid user id", 400);
+  }
+  const doc = await Donor.findOne({ userId })
+    .lean<IDonor & { _id: unknown }>();
+  return doc ? toRegistrationResponse(doc) : null;
+};
+
 export const DonorService = {
   getAllDonors,
   createDonor,
+  registerDonorForUser,
+  getDonorRegistrationForUser,
   getDonorById,
   createDonorProfileForUser,
   getDonorProfileForUser,
