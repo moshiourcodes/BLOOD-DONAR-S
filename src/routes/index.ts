@@ -5,6 +5,7 @@ import { AdminRoutes } from "../modules/admin/admin.route.js";
 import { DonationRequestRoutes } from "../modules/donationRequest/donationRequest.route.js";
 import { BloodRequestRoutes } from "../modules/bloodRequest/bloodRequest.route.js";
 import { UserRoutes } from "../modules/user/user.route.js";
+import { DonorSubmissionRoutes } from "../modules/donorSubmission/donorSubmission.route.js";
 import { FundingRoutes } from "../modules/funding/funding.route.js";
 import { DashboardRoutes } from "../modules/dashboard/dashboard.route.js";
 
@@ -35,6 +36,10 @@ const moduleRoutes = [
   {
     path: "/users",
     route: UserRoutes,
+  },
+  {
+    path: "/donor-submissions",
+    route: DonorSubmissionRoutes,
   },
   {
     path: "/funding",

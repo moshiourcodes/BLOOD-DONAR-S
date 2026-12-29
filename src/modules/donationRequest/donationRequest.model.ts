@@ -117,6 +117,38 @@ const donationRequestSchema = new Schema<IDonationRequest>(
       trim: true,
       default: undefined,
     },
+
+    // Verified responding donor identity, saved atomically on acceptance.
+    respondingDonorId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: false,
+      index: true,
+    },
+    respondingDonorName: {
+      type: String,
+      trim: true,
+      required: false,
+    },
+    respondingDonorEmail: {
+      type: String,
+      lowercase: true,
+      trim: true,
+      required: false,
+    },
+    respondingDonorPhone: {
+      type: String,
+      trim: true,
+      required: false,
+    },
+    respondedAt: {
+      type: Date,
+      required: false,
+    },
+    completedAt: {
+      type: Date,
+      required: false,
+    },
   },
   {
     timestamps: true,

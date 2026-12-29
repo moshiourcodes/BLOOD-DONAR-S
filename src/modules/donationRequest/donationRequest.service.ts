@@ -75,15 +75,23 @@ const isOwnRequest = (doc: StoredRequest, ids: string[]): boolean => {
 
 const REQUEST_NOT_FOUND = "Donation request not found";
 
-/** Public listing fields only (requirements §13). */
+/** Public pending-request fields for All Donation Requests cards and details. */
 const toPublicResponse = (doc: StoredRequest): PublicDonationRequest => ({
   id: String(doc._id),
+  requesterId: String(doc.requesterId ?? ""),
+  requesterName: doc.requesterName,
+  requesterEmail: doc.requesterEmail,
   recipientName: doc.recipientName,
   recipientDistrict: doc.recipientDistrict,
   recipientUpazila: doc.recipientUpazila,
+  hospitalName: doc.hospitalName,
+  fullAddress: doc.fullAddress,
   bloodGroup: doc.bloodGroup,
   donationDate: doc.donationDate,
   donationTime: doc.donationTime,
+  requestMessage: doc.requestMessage,
+  status: doc.status,
+  createdAt: doc.createdAt,
 });
 
 /**
@@ -93,6 +101,7 @@ const toPublicResponse = (doc: StoredRequest): PublicDonationRequest => ({
 const toPrivateResponse = (doc: StoredRequest): PrivateDonationRequest => {
   const response: PrivateDonationRequest = {
     id: String(doc._id),
+    requesterId: String(doc.requesterId ?? ""),
     requesterName: doc.requesterName,
     requesterEmail: doc.requesterEmail,
     recipientName: doc.recipientName,
@@ -109,10 +118,17 @@ const toPrivateResponse = (doc: StoredRequest): PrivateDonationRequest => {
     updatedAt: doc.updatedAt,
   };
 
-  if (doc.status === "inprogress") {
-    response.donorName = doc.donorName;
-    response.donorEmail = doc.donorEmail;
+  // Responding donor identity persists once associated (inprogress → done/canceled).
+  if (doc.respondingDonorId) {
+    response.donorName = doc.respondingDonorName ?? doc.donorName;
+    response.donorEmail = doc.respondingDonorEmail ?? doc.donorEmail;
+    response.respondingDonorId = String(doc.respondingDonorId);
+    response.respondingDonorName = doc.respondingDonorName;
+    response.respondingDonorEmail = doc.respondingDonorEmail;
+    response.respondingDonorPhone = doc.respondingDonorPhone;
+    response.respondedAt = doc.respondedAt;
   }
+  response.completedAt = doc.completedAt;
 
   return response;
 };
@@ -271,38 +287,76 @@ const deleteRequest = async (
 };
 
 /**
- * Accept a pending request (pending → inprogress).
- * The single conditional update guarantees only one donor can win the race.
+ * Respond to a pending request (pending → inprogress) while atomically saving
+ * the verified responding donor's identity. The conditional update ensures a
+ * single winner under concurrent responses and blocks self-response at the DB
+ * level as well as in the pre-check.
  */
 const acceptRequest = async (
   id: string,
   actor: AuthenticatedUser,
 ): Promise<PrivateDonationRequest> => {
-  await findByIdOrThrow(id);
+  const existing = await findByIdOrThrow(id);
+
+  if (!existing.requesterId || !mongoose.isValidObjectId(String(existing.requesterId))) {
+    throw new AppError("Donation request has no valid owner", 400);
+  }
+  const ownIds = await getOwnershipIds(actor);
+  if (String(existing.requesterId) === actor.id || isOwnRequest(existing, ownIds)) {
+    throw new AppError("You cannot donate to your own blood request", 403);
+  }
+  if (existing.status !== "pending") {
+    throw new AppError("This donation request is no longer available", 409);
+  }
+
+  const donorProfile = mongoose.isValidObjectId(actor.id)
+    ? await Donor.findOne({
+        $expr: { $eq: [{ $toString: { $ifNull: ["$userId", ""] } }, actor.id] },
+      })
+        .select("phone")
+        .lean<{ phone?: string }>()
+    : null;
 
   const accepted = await DonationRequest.findOneAndUpdate(
-    { _id: id, status: "pending" },
+    {
+      _id: id,
+      status: "pending",
+      respondingDonorId: { $exists: false },
+      $expr: {
+        $and: OWNERSHIP_FIELDS.map((field) => ({
+          $not: { $in: [{ $toString: { $ifNull: [`$${field}`, ""] } }, ownIds] },
+        })),
+      },
+    },
     {
       $set: {
         status: "inprogress",
+        respondingDonorId: new mongoose.Types.ObjectId(actor.id),
+        respondingDonorName: actor.name,
+        respondingDonorEmail: actor.email,
+        ...(donorProfile?.phone ? { respondingDonorPhone: donorProfile.phone } : {}),
+        respondedAt: new Date(),
+        // Keep legacy display fields in sync for existing tables/details UI.
         donorName: actor.name,
         donorEmail: actor.email,
       },
     },
-    { new: true },
+    { new: true, runValidators: true },
   ).lean<StoredRequest>();
 
   if (!accepted) {
-    throw new AppError("Donation request is no longer pending", 409);
+    throw new AppError("This donation request is no longer available", 409);
   }
 
   return toPrivateResponse(accepted);
 };
 
 /**
- * Move an in-progress request to a terminal status.
- * - Donor: own in-progress request only.
- * - Volunteer / Admin: any in-progress request, status only.
+ * Move a request to a terminal status.
+ * - Done: only `inprogress` with a verified responding donor; preserves their identity.
+ * - Canceled: `pending` or `inprogress` (owner or admin/volunteer).
+ * - Donor: own requests only; volunteer/admin: platform requests.
+ * All transitions use atomic conditional updates to prevent races.
  */
 const updateRequestStatus = async (
   id: string,
@@ -310,33 +364,56 @@ const updateRequestStatus = async (
   status: TerminalDonationStatus,
 ): Promise<PrivateDonationRequest> => {
   const existing = await findByIdOrThrow(id);
-  // Volunteers and admins may update status on any request; donors only on
-  // their own in-progress requests.
   if (actor.role === "donor") {
     await assertOwnerOrAdmin(existing, actor);
   }
 
-  if (existing.status !== "inprogress") {
-    throw new AppError(
-      "Only in-progress donation requests can change to done or canceled",
-      409,
-    );
+  let filter: Record<string, unknown>;
+  let set: Record<string, unknown>;
+
+  if (status === "done") {
+    if (existing.status !== "inprogress" || !existing.respondingDonorId) {
+      throw new AppError(
+        "Only in-progress donation requests with a responding donor can be marked done",
+        409,
+      );
+    }
+    filter = {
+      _id: id,
+      status: "inprogress",
+      respondingDonorId: { $exists: true },
+    };
+    set = { status: "done", completedAt: new Date() };
+  } else {
+    if (existing.status !== "pending" && existing.status !== "inprogress") {
+      throw new AppError(
+        "Only pending or in-progress donation requests can be canceled",
+        409,
+      );
+    }
+    filter = { _id: id, status: { $in: ["pending", "inprogress"] } };
+    set = { status: "canceled" };
   }
 
   const updated = await DonationRequest.findOneAndUpdate(
-    { _id: id, status: "inprogress" },
-    { $set: { status: status as DonationRequestStatus } },
+    filter,
+    { $set: set },
     { new: true },
   ).lean<StoredRequest>();
 
   if (!updated) {
-    throw new AppError(
-      "Only in-progress donation requests can change to done or canceled",
-      409,
-    );
+    throw new AppError("Donation request status changed; please refresh", 409);
   }
 
   return toPrivateResponse(updated);
+};
+
+/** Status-only lookup (no private requester/donor details) for conflict refresh. */
+const getRequestStatus = async (
+  id: string,
+): Promise<{ id: string; status: DonationRequestStatus }> => {
+  const doc = await findByIdOrThrow(id);
+  return { id: String(doc._id), status: doc.status };
 };
 
 export const DonationRequestService = {
@@ -344,6 +421,7 @@ export const DonationRequestService = {
   listAllRequests,
   listOwnRequests,
   getRequestById,
+  getRequestStatus,
   createRequest,
   updateRequest,
   deleteRequest,

@@ -36,6 +36,14 @@ export interface IDonationRequest {
   donationTime: string;
   requestMessage: string;
   status: DonationRequestStatus;
+  /** Verified responding donor identity (set atomically on acceptance). */
+  respondingDonorId?: Types.ObjectId | string;
+  respondingDonorName?: string;
+  respondingDonorEmail?: string;
+  respondingDonorPhone?: string;
+  respondedAt?: Date;
+  completedAt?: Date;
+  /** Legacy display fields, kept in sync for existing UI. */
   donorName?: string;
   donorEmail?: string;
   createdAt?: Date;
@@ -57,20 +65,29 @@ export interface CreateDonationRequestInput {
 
 export type UpdateDonationRequestInput = Partial<CreateDonationRequestInput>;
 
-/** Public listing projection (requirements §13). */
+/** Public pending-request listing projection (requirements §13). */
 export interface PublicDonationRequest {
   id: string;
+  requesterId: string;
+  requesterName: string;
+  requesterEmail: string;
   recipientName: string;
   recipientDistrict: string;
   recipientUpazila: string;
+  hospitalName: string;
+  fullAddress: string;
   bloodGroup: BloodGroup;
   donationDate: string;
   donationTime: string;
+  requestMessage: string;
+  status: DonationRequestStatus;
+  createdAt?: Date;
 }
 
 /** Private details projection (requirements §9.1, §14). */
 export interface PrivateDonationRequest {
   id: string;
+  requesterId: string;
   requesterName: string;
   requesterEmail: string;
   recipientName: string;
@@ -85,6 +102,12 @@ export interface PrivateDonationRequest {
   status: DonationRequestStatus;
   donorName?: string;
   donorEmail?: string;
+  respondingDonorId?: string;
+  respondingDonorName?: string;
+  respondingDonorEmail?: string;
+  respondingDonorPhone?: string;
+  respondedAt?: Date;
+  completedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
 }

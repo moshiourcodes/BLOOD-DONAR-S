@@ -41,6 +41,7 @@ router.get(
 );
 
 // Private details / status-only workflow.
+router.get("/:id/status", requireAuth, DonationRequestController.getStatus);
 router.get("/:id", requireAuth, DonationRequestController.getById);
 router.patch("/:id/status", requireAuth, DonationRequestController.updateStatus);
 
@@ -48,7 +49,8 @@ router.patch("/:id/status", requireAuth, DonationRequestController.updateStatus)
 router.patch("/:id", requireRole(DONOR, ADMIN), DonationRequestController.update);
 router.delete("/:id", requireRole(DONOR, ADMIN), DonationRequestController.remove);
 
-// Accept a pending request (donor participation).
+// Accept a pending request and associate the responding donor (donor participation).
+router.post("/:id/respond", requireDonor, DonationRequestController.respond);
 router.post("/:id/donate", requireDonor, DonationRequestController.donate);
 
 export const DonationRequestRoutes = router;

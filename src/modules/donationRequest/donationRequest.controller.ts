@@ -62,6 +62,12 @@ const getById = handle(async (req, res) => {
   sendSuccess(res, "Donation request retrieved successfully", result);
 });
 
+const getStatus = handle(async (req, res) => {
+  const id = validateObjectId(String(req.params.id));
+  const result = await DonationRequestService.getRequestStatus(id);
+  sendSuccess(res, "Donation request status retrieved successfully", result);
+});
+
 const update = handle(async (req, res) => {
   const actor = authenticatedUser(req);
   const id = validateObjectId(String(req.params.id));
@@ -101,8 +107,10 @@ export const DonationRequestController = {
   create,
   myRequests,
   getById,
+  getStatus,
   update,
   remove,
   donate,
+  respond: donate,
   updateStatus,
 };

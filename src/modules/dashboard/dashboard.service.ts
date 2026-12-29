@@ -17,6 +17,7 @@ const toRequestResponse = (
 ): PrivateDonationRequest => {
   const response: PrivateDonationRequest = {
     id: String(doc._id),
+    requesterId: String(doc.requesterId ?? ""),
     requesterName: doc.requesterName,
     requesterEmail: doc.requesterEmail,
     recipientName: doc.recipientName,
@@ -32,10 +33,16 @@ const toRequestResponse = (
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
-  if (doc.status === "inprogress") {
-    response.donorName = doc.donorName;
-    response.donorEmail = doc.donorEmail;
+  if (doc.respondingDonorId) {
+    response.donorName = doc.respondingDonorName ?? doc.donorName;
+    response.donorEmail = doc.respondingDonorEmail ?? doc.donorEmail;
+    response.respondingDonorId = String(doc.respondingDonorId);
+    response.respondingDonorName = doc.respondingDonorName;
+    response.respondingDonorEmail = doc.respondingDonorEmail;
+    response.respondingDonorPhone = doc.respondingDonorPhone;
+    response.respondedAt = doc.respondedAt;
   }
+  response.completedAt = doc.completedAt;
   return response;
 };
 
