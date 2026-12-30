@@ -154,10 +154,24 @@ export const buildAuthOptions = (db: Db): BetterAuthOptions => {
     expiresIn: env.JWT_EXPIRES_IN,
   });
 
+  // Production frontend (bloodbondhu-one.vercel.app) and API
+  // (bloodbondhu-s.vercel.app) are cross-site under the vercel.app public
+  // suffix. Lax cookies are withheld on cross-site fetch requests, so the
+  // session cookie must be SameSite=None; Secure in production. Localhost
+  // development keeps SameSite=Lax with Secure=false.
+  const isSecureProduction =
+    env.NODE_ENV === "production" || authEnv.baseURL.startsWith("https:");
+
   return {
     baseURL: authEnv.baseURL,
     secret: authEnv.secret,
     trustedOrigins: env.CORS_ORIGIN,
+
+    advanced: {
+      defaultCookieAttributes: isSecureProduction
+        ? { sameSite: "none", secure: true, httpOnly: true, path: "/" }
+        : { sameSite: "lax", secure: false, httpOnly: true, path: "/" },
+    },
 
     emailAndPassword: {
       enabled: true,
