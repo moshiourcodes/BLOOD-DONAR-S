@@ -1,103 +1,214 @@
-# BloodBondu — Backend
+# BloodBondu | Backend Infrastructure
 
-Backend API for a blood donation management system. Built with Node.js, Express,
-TypeScript, Prisma ORM, JWT authentication and Zod validation.
+**A Secure REST API for Blood Donation Management**
 
-> **Current state: architecture scaffolding only.**
-> No business logic, database models, or seed data have been implemented yet.
-> Database models are intentionally on hold pending approval.
+## Overview
 
-## Getting started
+BloodBondu Backend is the server-side infrastructure of the BloodBondu platform. It provides RESTful API services, handles business logic, manages database operations, and secures communication between the frontend and backend.
+
+Built with Express.js and TypeScript, the API supports authentication, authorization, donor operations, blood request processing, volunteer management, and platform funding.
+
+## Production Environment
+
+| Configuration | Details |
+|---|---|
+| Project | BloodBondu API |
+| API Server | Express.js |
+| Runtime | Node.js |
+| Language | TypeScript |
+| Database | MongoDB |
+| Deployment | Vercel |
+| Production URL | https://bloodbondhu-s.vercel.app |
+| API Prefix | `/api/v1` |
+| Authentication | Better Auth |
+| Payment Gateway | Stripe |
+
+## Core Backend Responsibilities
+
+### 1. Authentication & Authorization
+- Email and password authentication.
+- User session management with Better Auth.
+- JWT token generation and verification.
+- Role-based access control.
+- Protected API endpoints.
+- Account status validation.
+
+### 2. Donor Operations
+- Register and manage donor information.
+- Store blood group and location details.
+- Retrieve donor information.
+- Filter and search eligible donors.
+- Manage donor availability and donation status.
+
+### 3. Blood Request Processing
+- Create and store blood requests.
+- Retrieve donation request records.
+- Update request information and status.
+- Handle donor responses.
+- Maintain request ownership and authorization.
+- Manage request lifecycle.
+
+### 4. User & Role Management
+The backend supports three primary roles:
+
+| Role | Responsibility |
+|---|---|
+| Admin | Platform administration |
+| Donor | Donor and donation operations |
+| Volunteer | Volunteer-related operations |
+
+### 5. Funding & Payment Processing
+- Stripe Checkout session creation.
+- Payment processing through Stripe.
+- Webhook signature verification.
+- Payment status management.
+- Funding record management.
+
+### 6. API Security
+- CORS configuration.
+- Authentication middleware.
+- Role-based route protection.
+- Environment-based secrets.
+- Server-side request validation.
+- Centralized error handling.
+
+## Backend Technology
+
+| Technology | Implementation |
+|---|---|
+| Node.js | Server runtime |
+| Express.js | HTTP server and routing |
+| TypeScript | Static typing |
+| MongoDB | Persistent data storage |
+| Mongoose | Database modeling |
+| Better Auth | Authentication |
+| JWT | Token-based authentication |
+| Stripe | Payment processing |
+| CORS | Cross-origin security |
+| dotenv | Environment configuration |
+
+## Development Setup
+
+### Requirements
+- Node.js
+- npm
+- MongoDB connection
+- Stripe account (for funding integration)
+
+### Installation
 
 ```bash
+git clone https://github.com/moshiourcodes/BLOOD-DONAR-S.git
+
+cd BLOOD-DONAR-S/api
+
 npm install
-cp .env.example .env   # then fill in your own local values
-npm run dev            # nodemon + tsx, watches src/
 ```
 
-### Available scripts
+### Environment Configuration
 
-| Script | Command | Purpose |
-| --- | --- | --- |
-| `npm run dev` | `nodemon --watch src --ext ts,json --exec tsx src/server.ts` | Development server with hot reload |
-| `npm run build` | `tsc` | Compile TypeScript into `dist/` |
-| `npm start` | `node dist/server.js` | Run the compiled production server |
-| `npm run type-check` | `tsc --noEmit` | Type-check without emitting files |
+Create an `.env` file in the `api/` directory and configure the required server-side variables.
 
-## Project structure
+```env
+NODE_ENV=development
+PORT=8080
 
-```
-src/
-├── modules/
-│   ├── auth/         Authentication and session lifecycle
-│   ├── donor/        Donor-only profile and donor search operations
-│   ├── admin/        Admin-only user management and global oversight
-│   ├── volunteer/    Volunteer-only donation viewing and status updates
-│   ├── donation/     Shared donation request business logic
-│   ├── funding/      Funding records and totals
-│   ├── chatbot/      Conversational assistant endpoints
-│   └── dashboard/    Role-specific dashboards and aggregate statistics
-├── middlewares/      Auth guards, role guards, validation, error handling
-├── config/           Environment and application configuration
-├── routes/           Central route aggregator that mounts module routers
-├── constants/        Roles, statuses, enums and other fixed values
-├── utils/            Reusable helper functions
-├── types/            Shared TypeScript types and interfaces
-├── app.ts            Express app assembly (global middleware + routes)
-└── server.ts         HTTP server bootstrap / listen
-prisma/
-├── schema.prisma     Prisma schema (placeholder — no models yet)
-└── seed.ts           Seed script (placeholder — no data yet)
+DATABASE_URL=your_mongodb_connection_string
+
+CORS_ORIGIN=http://localhost:3000
+
+BETTER_AUTH_SECRET=your_auth_secret
+BETTER_AUTH_URL=http://localhost:8080
+
+JWT_EXPIRES_IN=7d
+
+STRIPE_SECRET_KEY=your_stripe_secret_key
+STRIPE_WEBHOOK_SECRET=your_webhook_secret
+STRIPE_CURRENCY=bdt
+
+FRONTEND_URL=http://localhost:3000
 ```
 
-Every module follows the same four-file layout:
+Never commit actual credentials to GitHub.
 
-| File | Responsibility |
-| --- | --- |
-| `*.route.ts` | Declares endpoints, attaches auth/role/validation middleware |
-| `*.controller.ts` | Translates HTTP requests/responses to service calls |
-| `*.service.ts` | Contains the module's business logic |
-| `*.model.ts` | Data access / schema-specific types for the module |
+### Run Locally
 
-## Purpose of each module
+```bash
+npm run dev
+```
 
-- **auth** — Registration, login, JWT issuance/verification, and the
-  authenticated-user context. This is the only module that mints tokens.
-- **donor** — Donor-specific operations: managing a personal profile and
-  searching for blood donors. Donor-owned donation requests use the shared
-  donation module rather than duplicating logic here.
-- **admin** — Admin-only operations: viewing all users, blocking/unblocking,
-  changing roles, and global management/deletion of donation requests.
-- **volunteer** — Volunteer-only operations: viewing and filtering donation
-  requests and updating their status. Volunteers cannot manage users, change
-  roles, or edit/delete request details.
-- **donation** — The single shared implementation of donation request logic
-  used by donor, admin, and volunteer flows. Keeping it shared avoids
-  conflicting copies of the same rules.
-- **funding** — Funding records and the totals shown to admins/dashboards.
-- **chatbot** — Chat assistant endpoints, isolated so an external provider can
-  be swapped without affecting core modules.
-- **dashboard** — Aggregates data for the role-specific dashboards (donor,
-  admin, volunteer) without exposing data across roles.
+Server address:
 
-## Design rules
+`http://localhost:8080`
 
-1. One shared `User` model with a `role` field (`DONOR` / `ADMIN` / `VOLUNTEER`).
-2. One shared `DonationRequest` implementation; module layers only select and
-   authorize which operations are exposed.
-3. Donor, admin, and volunteer operations stay in separate modules.
-4. Role-based authorization is enforced on the backend, not only in the client.
-5. Private routes are protected with JWT authentication.
-6. Blocked users cannot create donation requests.
-7. All incoming requests are validated (Zod).
-8. Errors are handled centrally in one error-handling middleware.
-9. Secrets come from environment variables only — `.env` is git-ignored.
-10. Code stays small, typed, and reusable.
+## Build & Validation
 
-## Next steps (awaiting approval)
+```bash
+# TypeScript validation
+npm run type-check
 
-- Confirm the database provider (MongoDB vs PostgreSQL) before writing models.
-- Implement the Prisma schema and seed configuration.
-- Add JWT auth, RBAC middleware, Zod validation, and centralized error handling.
-- Wire module routers into `src/routes/index.ts` and `src/app.ts`.
-- Implement module business logic one module at a time.
+# Compile the backend
+npm run build
+
+# Run production build
+npm start
+```
+
+## API Architecture
+
+The backend follows a modular architecture that separates routing, business logic, database models, configuration, and middleware.
+
+```text
+Client Request
+      |
+      v
+Express Application
+      |
+      v
+API Routes
+      |
+      v
+Authentication & Authorization
+      |
+      v
+Module Controllers / Services
+      |
+      v
+Mongoose Models
+      |
+      v
+MongoDB
+      |
+      v
+JSON Response
+```
+
+## API Endpoint Base
+
+**Production**
+
+`https://bloodbondhu-s.vercel.app/api/v1`
+
+**Local**
+
+`http://localhost:8080/api/v1`
+
+Authentication endpoints are handled separately under `/api/auth`.
+
+## Deployment
+
+The API is hosted on Vercel.
+
+Production endpoint:
+
+https://bloodbondhu-s.vercel.app
+
+Deployment requires the backend environment variables to be configured in the Vercel project.
+
+## Mission
+
+To provide a reliable, secure, and scalable backend infrastructure that makes blood donation coordination easier and helps connect donors with people who need blood.
+
+---
+
+**BloodBondu — Technology Connecting Lives.**
